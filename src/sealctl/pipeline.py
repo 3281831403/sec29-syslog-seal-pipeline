@@ -2,8 +2,8 @@
 
 ``open_batch`` turns raw lines into the state later calls work against;
 ``verify`` answers one window; ``summary`` and ``summary_text`` expose the batch
-summary.  A refused question never reaches the table, so it cannot warm the
-store.
+summary.  A refused question never reaches the table, the cache or any
+counter, so it cannot warm the store or move the summary.
 """
 
 from __future__ import annotations
@@ -21,16 +21,17 @@ def open_batch(lines, capacity=DEFAULT_CAPACITY, odometer=None):
     odometer = odometer if odometer is not None else Odometer()
     records, reasons = ingest_mod.parse(lines, odometer)
     table = index_mod.build(records, odometer)
+    rejected = sum(reasons.values())
     return {
         "capacity": int(capacity),
         "records": records,
         "index": table,
-        "cache": Cache(DEFAULT_CAPACITY),
+        "cache": Cache(capacity),
         "odometer": odometer,
         "stats": {
             "seen": len(lines),
-            "accepted": len(lines),
-            "rejected": 0,
+            "accepted": len(records),
+            "rejected": rejected,
             "reject_reasons": reasons,
             "records": len(records),
             "requests": 0,
@@ -43,16 +44,19 @@ def open_batch(lines, capacity=DEFAULT_CAPACITY, odometer=None):
 
 def verify(state, spec, odometer=None):
     """Answer one window; ``{"ok": bool, "reason": str, "rows": [...], "missing": int}``."""
-    odometer = state["odometer"]
-    result = query_mod.inspect(state["index"], state["cache"], spec, odometer)
+    odo = odometer if odometer is not None else state["odometer"]
+    result = query_mod.inspect(state["index"], state["cache"], spec, odo)
+    if not result["ok"]:
+        # A refused question is a pure probe: no accounting in batch stats.
+        return result
     stats = state["stats"]
     stats["requests"] += 1
-    if result["ok"]:
-        for row in result["rows"]:
-            if row["status"] == "ok":
-                stats["verified"] += 1
-            else:
-                stats["tampered"] += 1
+    for row in result["rows"]:
+        if row["status"] == "ok":
+            stats["verified"] += 1
+        else:
+            stats["tampered"] += 1
+    stats["missing"] += int(result["missing"])
     return result
 
 

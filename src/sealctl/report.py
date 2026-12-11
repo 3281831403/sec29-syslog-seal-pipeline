@@ -1,14 +1,33 @@
 """Batch summary.
 
-Eleven fixed keys and nothing else: what was taken, what was refused and why,
-how many streams and entries the batch holds, how the answered windows were
-judged, how many questions were asked, the miss counter and a version.
+Exactly twelve fixed keys and nothing else: what was taken, what was refused
+and why, how many streams and entries the batch holds, how the answered
+windows were judged (ok rows, tampered rows and missing sequence numbers),
+how many questions were accepted, the cache hit/miss counters and the schema
+version.  Rendering is canonical and time-free, so two identical batches
+produce byte-identical summary text.
 """
 
 from __future__ import annotations
 
 import json
-import time
+
+REPORT_KEYS = (
+    "accepted",
+    "rejected",
+    "reject_reasons",
+    "streams",
+    "records",
+    "verified",
+    "tampered",
+    "missing",
+    "requests",
+    "cache_hits",
+    "cache_misses",
+    "version",
+)
+
+VERSION = "1"
 
 
 def summarise(state):
@@ -24,13 +43,14 @@ def summarise(state):
         "records": int(stats.get("records", 0)),
         "verified": int(stats.get("verified", 0)),
         "tampered": int(stats.get("tampered", 0)),
+        "missing": int(stats.get("missing", 0)),
         "requests": int(stats.get("requests", 0)),
+        "cache_hits": int(store["hits"]),
         "cache_misses": int(store["misses"]),
-        "elapsed_ms": round(time.time() % 1000.0, 6),
-        "version": "1",
+        "version": VERSION,
     }
 
 
 def render(report):
-    """Render a summary as text."""
-    return json.dumps(report, indent=1)
+    """Render a summary as deterministic JSON text."""
+    return json.dumps(report, indent=1, sort_keys=True, ensure_ascii=False)
